@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Views from ASCII</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#04070a;color:#e8e2d2}
+body{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+header,footer{position:fixed;z-index:2;left:5vw;right:5vw;text-shadow:0 2px 14px #000,0 0 4px #000}
+header{top:5vh}
+h1{font:italic 500 clamp(30px,5vw,54px)/1 Georgia,serif;margin:0}
+.sub,.caption{font-size:8px;letter-spacing:.25em;color:#a3a89f;text-transform:uppercase}
+.sub{margin-top:9px}
+footer{bottom:4vh;display:flex;justify-content:space-between;align-items:end;gap:12px}
+.buttons{display:flex;gap:6px}
+button{font:inherit;font-size:8px;letter-spacing:.12em;text-transform:uppercase;color:#e8e2d2;background:#070b0ddd;border:1px solid #ffffff35;border-radius:30px;padding:10px 13px}
+button:active{background:#e8e2d2;color:#080a0a}
+</style>
+</head>
+<body>
+<canvas id="art" aria-label="Faro sobre un acantilado de noche, dibujado con caracteres"></canvas>
+<header>
+<h1>My views from ASCII<h1>
+<div class="sub">The lighthouse calls the sea</div>
+</header>
+<footer>
+<div class="buttons">
+<button id="pause">Pause</button>
+<button id="restart">Reset</button>
+</div>
+</footer>
+<script>
+(()=>{
+'use strict';
+const cv=document.getElementById('art'),ctx=cv.getContext('2d',{alpha:false});
+const RAMP=" .`':,-~;=+*ixoe%#&@";
+const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
+const mix=(a,b,t)=>a+(b-a)*t;
+const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)};
+const hash=(x,y)=>{const n=Math.sin(x*127.1+y*311.7)*43758.5453;return n-Math.floor(n)};
+function noise(x,y){
+ const i=Math.floor(x),j=Math.floor(y),u=smooth(0,1,x-i),v=smooth(0,1,y-j);
+ return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v);
+}
+const fbm=(x,y)=>noise(x,y)*.55+noise(x*2.1,y*2.1)*.3+noise(x*4.3,y*4.3)*.15;
+
+let W,H,C,R,cw,ch,base=[];
+let HZ,MX,MY,MR,TX,TB,TH,LY;
+
+function clifftop(x){
+ const u=x/W;
+ return TB+H*.11*(1-smooth(.45,.66,u))+(fbm(x/22,3)-.5)*H*.022*(Math.abs(x-TX)>TH*.2?1:.15);
+}
+function cliffLeft(y){
+ const d=clamp((y-TB)/(H-TB));
+ return W*(.52-.16*d)+(fbm(y/26,9)-.5)*W*.1;
+}
+const isRock=(x,y)=>y>clifftop(x)&&x>cliffLeft(y);
+const px=(r,g,b,l,g2)=>({r,g,b,l:clamp(l),ch:g2});
+
+// Roca: relieve iluminado desde la luna (arriba a la izquierda)
+function rock(x,y){
+ const k=Math.max(W,500)/28;
+ const h=(a,b)=>{const n=fbm(a/k+b/(k*5),b/(k*1.9));return 1-Math.abs(n*2-1)+fbm(a/9,b/7)*.3};
+ const gx=h(x+3,y)-h(x-3,y),gy=h(x,y+3)-h(x,y-3);
+ // grandes paredes de roca: caras iluminadas y grietas en sombra
+ const big=(a,b)=>fbm((a+b*.55)/(k*3.2),(b-a*.2)/(k*2.4));
+ const face=clamp(.5+(big(x+9,y+7)-big(x-9,y-7))*5.5);
+ let lit=clamp((.38+gx*1.7+gy*1.3)*(.25+face*1.5));
+ const edge=clamp(1-(x-cliffLeft(y))/(W*.09));
+ const deep=smooth(TB,H,y);
+ let l=(.03+lit*.68+edge*.18)*(1-deep*.4);
+ const rim=y-clifftop(x);
+ if(rim<ch*2.2)return px(105,135,108,.42+hash(x,y)*.2,hash(y,x)>.5?'"':'w');
+ let g;
+ if(Math.abs(gx)+Math.abs(gy)>.3&&hash(x,y)>.45)g=Math.abs(gx)>Math.abs(gy)*1.6?'|':Math.abs(gy)>Math.abs(gx)*1.6?'_':gx*gy>0?'/':'\\';
+ return px(118+lit*45,126+lit*36,132+lit*22,l,g);
+}
+
+// Torre: cilindro real con luz lateral, franjas y sombras
+function tower(x,y){
+ const t=(TB-y)/TH,dx=x-TX;
+ const lamp=LY;
+ if(t>=0&&t<.74){
+  const hw=TH*mix(.125,.074,t/.74),s=dx/hw;
+  if(Math.abs(s)<=1){
+   const nz=Math.sqrt(1-s*s);
+   let d=.12+.88*clamp(-s*.78+nz*.55);
+   d*=1-.6*smooth(.66,.74,t);               // sombra del balcón
+   const red=Math.floor(t/.148)%2===1;
+   const brick=Math.floor(y/(ch*2))%2?.95:1.04;
+   if(Math.abs(dx+hw*.15)<hw*.17&&[.27,.5].some(w=>Math.abs(t-w)<.024))return px(255,196,95,.92,'#');
+   if(t<.1&&Math.abs(dx)<hw*.25)return px(70,55,45,.16,'|');
+   const rim=s>.86?.22:0;
+   const l=d*(red?.66:.98)*brick+rim;
+   return red?px(215,82,66,l):px(226,222,205,l);
+  }
+ }
+ // balcón y barandilla
+ if(t>=.74&&t<.775&&Math.abs(dx)<TH*.125)return px(150,155,150,.62-.3*clamp(dx/(TH*.125)),'=');
+ if(t>=.775&&t<.82&&Math.abs(dx)<TH*.118){
+  if(t>.807)return px(170,175,170,.55,'-');
+  if(Math.abs(((dx/(TH*.03))%1+1)%1-.5)>.34)return px(150,155,150,.45,'|');
+ }
+ // linterna acristalada
+ if(t>=.775&&t<.9&&Math.abs(dx)<TH*.07){
+  const bar=Math.abs(Math.abs(dx)-TH*.038)<cw*.6;
+  const glow=1-Math.hypot(dx,y-lamp)/(TH*.11);
+  return bar?px(90,70,45,.35,'|'):px(255,218,128,.6+glow*.5);
+ }
+ // cúpula y remate
+ if(t>=.9&&t<.99){
+  const hw=TH*.092*Math.sqrt(clamp(1-(t-.9)/.09));
+  if(Math.abs(dx)<=hw)return px(150,75,62,.5-.3*dx/(hw+1));
+ }
+ if(t>=.99&&t<1.05&&Math.abs(dx)<cw*.7)return px(190,190,180,.6,'|');
+ return null;
+}
+
+// Casa del farero
+function house(x,y){
+ const cx=TX+TH*.31,w=TH*.15,gy=TB,eave=gy-TH*.14,dx=x-cx;
+ if(y>eave&&y<=gy+ch&&Math.abs(dx)<w){
+  if(Math.abs(dx+w*.35)<w*.18&&Math.abs(y-(eave+TH*.065))<TH*.027)return px(255,188,85,.9,'#');
+  return px(160,165,160,dx<0?.42:.25);
+ }
+ const k=(y-(eave-TH*.085))/(TH*.085);
+ if(k>0&&y<=eave&&Math.abs(dx)<w*1.18*k)return px(125,72,62,dx<0?.45:.24,dx<0?'/':'\\');
+ return null;
+}
+
+function sky(x,y){
+ const d=Math.hypot(x-MX,y-MY);
+ const halo=Math.exp(-Math.max(0,d-MR)/(MR*1.3));
+ const c=smooth(.48,.78,fbm(x/110,y/30));
+ let l=.015+smooth(0,HZ,y)*.035+halo*.17+c*(.05+halo*.3);
+ let r=105,g=130,b=165;
+ if(d<MR){
+  const u=(x-MX)/MR,v=(y-MY)/MR,z=Math.sqrt(1-u*u-v*v);
+  const lit=clamp(-u*.42-v*.3+z*.86);
+  const sea=smooth(.45,.7,fbm(u*2.4+5,v*2.4+2));
+  l=(.25+.78*lit)*(1-sea*.36)+(noise(u*11,v*11)-.5)*.14-c*.1;
+  r=240;g=233;b=208;
+ }
+ return px(r,g,b,l);
+}
+
+function sea(x,y,t){
+ const d=(y-HZ)/(H-HZ),z=1/(d+.06);
+ const wx=(x-W/2)/W*z*7,wz=z*5;
+ const s1=Math.sin(wz*1.7+wx*.8+t*1.5+noise(wx,wz)*3);
+ const s2=Math.sin(wz*3.3-wx*2.1-t*2.1);
+ const n=noise(wx*3+t*.3,wz*4-t*.8);
+ const slope=s1*.55+s2*.25+(n-.5)*.9;
+ let l=.05+clamp(slope)*.2*(.4+d)+(1-d)*.07;   // crestas claras, valles en sombra
+ let r=75,g=125,b=155;
+ // estela de la luna
+ const off=(x-MX+(n-.5)*W*.09+s2*W*.012)/(MR*.55+d*W*.13);
+ const path=Math.exp(-off*off);
+ const spark=Math.pow(clamp(.5+slope*.6),3);
+ const m=path*(.12+spark*.95);
+ l+=m;
+ const w=clamp(m*1.8);
+ r=mix(r,238,w);g=mix(g,230,w);b=mix(b,200,w);
+ // sombra y espuma junto al acantilado
+ const gap=cliffLeft(y)-x;
+ if(y>clifftop(W*.5)&&gap<W*.16){
+  l*=.35+.65*clamp(gap/(W*.16));
+  const f=Math.sin(gap/6-t*2.4+noise(x/14,y/8)*5);
+  if(gap<W*.07*(.6+noise(y/15,t*.5))&&f>0){l=.3+f*.55;r=205;g=222;b=222}
+ }
+ const line=Math.abs(slope)<.25?'=':slope>.6?'~':'-';
+ return px(r,g,b,l,l>.62?undefined:(l>.07?line:'.'));
+}
+
+function resize(){
+ W=innerWidth;H=innerHeight;
+ const dpr=Math.min(devicePixelRatio||1,2);
+ const fs=clamp(W/120,5.6,9);
+ C=Math.ceil(W/(fs*.6));R=Math.ceil(H/(fs*1.05));
+ cw=W/C;ch=H/R;
+ cv.width=W*dpr;cv.height=H*dpr;
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.font=`bold ${ch}px ui-monospace,Menlo,monospace`;
+ ctx.textBaseline='top';
+ HZ=H*.6;MX=W*.22;MY=H*.27;MR=Math.min(W*.13,H*.09);
+ TX=W*.7;TB=H*.63;TH=Math.min(H*(W>H?.44:.36),W*.8);LY=TB-TH*.84;
+ base=[];
+ for(let j=0;j<R;j++)for(let i=0;i<C;i++){
+  const x=(i+.5)*cw,y=(j+.5)*ch;
+  const solid=tower(x,y)||house(x,y)||(isRock(x,y)?rock(x,y):null);
+  base.push({x,y,solid:!!solid,p:solid||(y<HZ?sky(x,y):null)});
+ }
+ draw();
+}
+
+// Haz doble, ancho y volumétrico
+function beam(x,y,a){
+ const dx=x-TX,dy=y-LY,c=Math.cos(a),toward=Math.max(0,Math.abs(Math.sin(a)));
+ let sum=0;
+ for(const dir of [c,-c]){
+  const sg=dir<0?-1:1,along=dx*sg;
+  if(along<=0)continue;
+  const perp=dy-along*.06;
+  const wid=TH*.022+along*(.1+toward*.09);
+  const q=perp/wid;
+  sum+=Math.exp(-q*q*1.6)*Math.exp(-along/(W*(.12+Math.abs(dir)*.9)))*Math.pow(Math.abs(dir),.35);
+ }
+ return sum*(.8+.35*noise(x/35-time*.7,y/13));
+}
+
+let time=0,playing=true,last=0;
+function draw(){
+ ctx.fillStyle='#04070a';ctx.fillRect(0,0,W,H);
+ const a=Math.PI-.25+time*.55;
+ for(let k=0;k<base.length;k++){
+  const {x,y,solid,p}=base[k];
+  const s=p||sea(x,y,time);
+  let {r,g,b,l}=s,glyph=s.ch;
+  const lantern=solid&&Math.abs(x-TX)<TH*.075&&y<LY+TH*.07&&y>LY-TH*.07;
+  if(!lantern){
+   let e=beam(x,y,a)*(solid?.3:y<HZ?.72:.45);
+   if(!p)e*=.5+noise(x/9,y/4-time*2);
+   const halo=Math.exp(-Math.hypot(x-TX,y-LY)/(TH*.09));
+   e=clamp(e+halo*.6);
+   if(e>.02){
+    const w=clamp(e*1.7);
+    r=mix(r,255,w);g=mix(g,221,w);b=mix(b,145,w);
+    l=clamp(l+e*.8);
+    if(e>.12&&!solid)glyph=undefined;
+   }
+  }
+  if(!solid&&y<HZ){
+   const h=hash(x,y);
+   if(h>.993){l=Math.max(l,.45+.3*Math.sin(time*2+h*900));glyph=h>.998?'*':'·';r=g=215;b=235}
+  }
+  // masa de color bajo cada carácter: da volumen a las sombras
+  const under=solid?.1+l*.3:l*.2;
+  ctx.fillStyle=`rgb(${4+r*under|0},${7+g*under|0},${10+b*under|0})`;
+  ctx.fillRect(x-cw/2,y-ch/2,cw+.6,ch+.6);
+  const q=clamp(l+(hash(y,x)-.5)*.045);
+  const gl=glyph||RAMP[Math.floor(Math.pow(q,.85)*(RAMP.length-1))];
+  if(gl===' ')continue;
+  const v=.3+.78*Math.pow(l,.6);
+  ctx.fillStyle=`rgb(${Math.min(255,r*v)|0},${Math.min(255,g*v)|0},${Math.min(255,b*v)|0})`;
+  ctx.fillText(gl,x-cw/2,y-ch/2);
+ }
+}
+function tick(now){
+ requestAnimationFrame(tick);
+ if(!playing){last=0;return}
+ if(last&&now-last<70)return;
+ time+=last?Math.min((now-last)/1000,.1):0;
+ last=now;draw();
+}
+const pb=document.getElementById('pause');
+pb.onclick=()=>{playing=!playing;pb.textContent=playing?'Pausar':'Continuar'};
+document.getElementById('restart').onclick=()=>{time=0;last=0;draw()};
+addEventListener('resize',resize);
+resize();requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
